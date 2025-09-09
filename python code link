@@ -1,0 +1,76 @@
+import requests
+from bs4 import BeautifulSoup
+import csv
+import json
+import time
+import random
+from urllib.parse import urljoin
+
+BASE_URL = "https://www.olx.in"
+SEARCH_URL = "https://www.olx.in/items/q-car-cover"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/124.0.0.0 Safari/537.36"
+}
+
+def fetch_html(url):
+    resp = requests.get(url, headers=HEADERS, timeout=15)
+    if resp.status_code == 200:
+        return resp.text
+    return None
+
+def parse_cards(html):
+    soup = BeautifulSoup(html, "html.parser")
+    cards = soup.select('[data-aut-id="itemBox"]')
+    results = []
+
+    for card in cards:
+        title_el = card.select_one('[data-aut-id="itemTitle"]')
+        price_el = card.select_one('[data-aut-id="itemPrice"]')
+        loc_el = card.select_one('[data-aut-id="itemLocation"]')
+        link_el = card.find("a", href=True)
+
+        title = title_el.get_text(strip=True) if title_el else ""
+        price = price_el.get_text(strip=True) if price_el else ""
+        location = loc_el.get_text(strip=True) if loc_el else ""
+        url = urljoin(BASE_URL, link_el["href"]) if link_el else ""
+
+        results.append({
+            "title": title,
+            "price": price,
+            "location": location,
+            "url": url
+        })
+    return results
+
+def scrape_search(pages=3):
+    all_results = []
+    for page in range(1, pages+1):
+        url = SEARCH_URL if page == 1 else f"{SEARCH_URL}?page={page}"
+        print(f"Fetching page {page} ... {url}")
+        html = fetch_html(url)
+        if not html:
+            continue
+        results = parse_cards(html)
+        all_results.extend(results)
+        time.sleep(random.uniform(1, 3))  # polite delay
+    return all_results
+
+def save_files(data, prefix="olx_car_cover_results"):
+    # Save CSV
+    with open(f"{prefix}.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=["title", "price", "location", "url"])
+        writer.writeheader()
+        writer.writerows(data)
+
+    # Save JSON
+    with open(f"{prefix}.json", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+if __name__ == "__main__":
+    results = scrape_search(pages=3)  # change pages as needed
+    print(f"Extracted {len(results)} items")
+    save_files(results)
+    print("Results saved to CSV and JSON files.")
